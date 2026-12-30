@@ -53,11 +53,25 @@ async function openFiles(files) {
   use(new FileSource(lrc.name.replace(/\.lrc$/i, ''), await lrc.text(), audio));
 }
 
-let hide;
+// Bilah kontrol muncul saat kursor bergerak dan hilang saat kursor diam.
+// Waktunya lebih panjang kalau kontrol sedang dipakai: kursor di atas bilah, menu terbuka, atau fokus keyboard.
+let hide, spot = '';
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(hide);
-  hide = setTimeout(() => { if (!document.querySelector('#bar :focus-visible')) document.body.classList.add('idle'); }, 3500);
+  const from = performance.now(), check = () => {
+    const limit = document.activeElement?.tagName === 'SELECT' ? 15000 : document.querySelector('#bar:hover, #bar :focus-visible') ? 6000 : 2500;
+    const left = limit - (performance.now() - from);
+    if (left > 20) { hide = setTimeout(check, left); return; }
+    document.activeElement?.blur();
+    document.body.classList.add('idle');
+  };
+  hide = setTimeout(check, 2500);
+}
+function onMove(e) {
+  // Browser kadang mengirim gerakan palsu di titik yang sama saat halaman berubah.
+  const at = e.screenX + ',' + e.screenY;
+  if (at !== spot) { spot = at; wake(); }
 }
 
 let last = performance.now(), shownTint = '', moved = 0, count = 0, since = last;
@@ -128,7 +142,10 @@ addEventListener('keydown', e => {
   if (e.key === '[') nudge(-0.1);
   if (e.key === ']') nudge(0.1);
 });
-for (const ev of ['pointermove', 'pointerdown']) addEventListener(ev, wake);
+addEventListener('pointermove', onMove);
+for (const ev of ['pointerdown', 'change', 'input']) addEventListener(ev, wake);
+// Setelah memilih, menu dilepas supaya bilah bisa hilang lagi.
+for (const id of ['theme', 'quality']) $(id).addEventListener('change', () => $(id).blur());
 
 try {
   const { Stage } = await import('./stage.js');
