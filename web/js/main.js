@@ -7,7 +7,7 @@ const store = {
   get: k => { try { return localStorage.getItem('pl-' + k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('pl-' + k, v); } catch { /* penyimpanan dimatikan */ } },
 };
-let stage, source, scenes = [], offset = 0, captions = store.get('caps') === '1', dragging = false, guess, seed = 0;
+let stage, source, scenes = [], offset = 0, captions = store.get('caps') === '1', dragging = false, slowNote = '', guess, seed = 0;
 
 const say = text => { if ($('notice').textContent !== text) $('notice').textContent = text; };
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7);
@@ -23,7 +23,7 @@ function showSong(song, lrc, note = '') {
   applyTheme();
   stage.loadFont();
   offset = Number(store.get('offset:' + song.title)) || 0;
-  showOffset(); say(note);
+  showOffset(); say(note || slowNote);
 }
 
 function applyTheme() {
@@ -60,7 +60,15 @@ function wake() {
   hide = setTimeout(() => { if (!document.querySelector('#bar :focus-visible')) document.body.classList.add('idle'); }, 3500);
 }
 
-let last = performance.now();
+let last = performance.now(), shownTint = '', moved = 0, count = 0, since = last;
+function meter(now) {
+  count++;
+  if (now - since < 1000) return;
+  const fps = Math.round(count * 1000 / (now - since)), c = $('stage');
+  count = 0; since = now;
+  if (!$('meter').hidden) $('meter').textContent = `${fps} FPS, ${c.width} × ${c.height}, ${stage.gpu}`;
+}
+
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now();
@@ -68,13 +76,19 @@ function frame() {
   if (!source) return;
   const t = Math.max(0, source.time() - offset);
   stage.render(t);
-  const css = document.documentElement.style;
-  css.setProperty('--bg', '#' + stage.colors.ground.getHexString());
-  css.setProperty('--ink', '#' + stage.colors.ink.getHexString());
+  // Halaman hanya disentuh kalau ada yang berubah, karena tiap sentuhan membuat browser menata ulang.
+  const tint = '#' + stage.colors.ground.getHexString() + '#' + stage.colors.ink.getHexString();
+  if (tint !== shownTint) {
+    shownTint = tint;
+    document.documentElement.style.setProperty('--bg', tint.slice(0, 7));
+    document.documentElement.style.setProperty('--ink', tint.slice(7));
+  }
+  meter(now);
   const line = scenes[sceneAt(scenes, t)];
-  $('caption').hidden = !captions || !line?.text;
+  const mute = !captions || !line?.text;
+  if ($('caption').hidden !== mute) $('caption').hidden = mute;
   if ($('caption').textContent !== (line?.text || '')) $('caption').textContent = line?.text || '';
-  if (!dragging && source.song?.duration) $('seek').value = source.time() / source.song.duration * 1000;
+  if (!dragging && source.song?.duration && now - moved > 250 && !document.body.classList.contains('idle') && (moved = now)) $('seek').value = source.time() / source.song.duration * 1000;
   const label = source.playing ? 'Jeda' : 'Putar';
   if ($('play').textContent !== label) $('play').textContent = label;
 }
@@ -91,6 +105,9 @@ $('theme').onchange = () => {
   if (source.song) store.set('theme:' + source.song.title, $('theme').value);
   applyTheme();
 };
+$('quality').value = store.get('quality') || 'otomatis';
+$('quality').onchange = () => { store.set('quality', $('quality').value); stage.setQuality($('quality').value); };
+$('fps').onclick = () => { $('meter').hidden = !$('meter').hidden; $('fps').setAttribute('aria-pressed', !$('meter').hidden); };
 $('open').onclick = () => $('files').click();
 $('files').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; };
 $('earlier').onclick = () => nudge(-0.1);
@@ -118,6 +135,8 @@ try {
   stage = new Stage($('stage'));
   addEventListener('resize', () => stage.resize());
   setCaptions(captions);
+  if ($('quality').value !== 'otomatis') stage.setQuality($('quality').value);
+  if (/swiftshader|basic render|llvmpipe/i.test(stage.gpu)) slowNote = 'Akselerasi grafis browser sedang mati, jadi gambar akan patah-patah. Aktifkan di Settings, System.';
   if (['127.0.0.1', '[::1]'].includes(location.hostname) && !location.search.includes('demo')) {
     showSong({ title: 'Panggung Lirik', artist: '' }, '', 'Menghubungkan ke pemutar musik…');
     use(new BridgeSource(showSong, say));

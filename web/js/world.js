@@ -5,10 +5,18 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 const rnd = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const mod = (a, n) => ((a % n) + n) % n;
 export { rnd };
+// Derau acak disimpan di tekstur: satu pembacaan menggantikan empat hitungan sinus per titik.
+function noiseTexture() {
+  const t = new THREE.DataTexture(Uint8Array.from({ length: 256 * 256 }, (_, i) => rnd(i * 0.731 + 3) * 256), 256, 256, THREE.RedFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 const NOISE = `
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}`;
+uniform sampler2D uNoise;
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture2D(uNoise,(i+f+.5)/256.).r;}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}
+float soft(vec2 p){return .5*noise(p)+.25*noise(p*2.03+7.1)+.09;}`;
 export const HITS = 6, TOWERS = 190, SHARDS = 240, BURST = 132;
 
 const petal = (path, depth = 0.12) => { const s = new THREE.Shape(); path(s); return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 1, curveSegments: 5 }).center(); };
@@ -37,26 +45,27 @@ export class World {
   constructor(scene, calm) {
     this.calm = calm;
     const color = () => ({ value: new THREE.Color() });
-    this.u = { uGround: color(), uInk: color(), uSun: color(), uTime: { value: 0 }, uHit: { value: 0 }, uMood: { value: 0 }, uCloud: { value: 0 }, uStars: { value: 0 }, uRain: { value: 0 }, uSwell: { value: 0 }, uWin: { value: 1 }, uGlow: { value: 1 },
+    this.u = { uGround: color(), uInk: color(), uSun: color(), uTime: { value: 0 }, uHit: { value: 0 }, uMood: { value: 0 }, uCloud: { value: 0 }, uStars: { value: 0 }, uRain: { value: 0 }, uSwell: { value: 0 }, uWin: { value: 1 }, uGlow: { value: 1 }, uNoise: { value: noiseTexture() },
       uCam: { value: new THREE.Vector3() }, uRipple: { value: [...Array(HITS)].map(() => new THREE.Vector3(0, 0, 99)) } };
     const shader = o => new THREE.ShaderMaterial({ ...o, uniforms: { ...this.u, ...o.uniforms } });
 
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 20), shader({ side: THREE.BackSide, depthWrite: false,
-      vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
       fragmentShader: `varying vec3 d;uniform vec3 uGround,uSun,uInk;uniform float uTime,uHit,uMood,uCloud,uStars,uGlow;${NOISE}
       void main(){
         vec3 n=normalize(d); float up=max(n.y,0.);
         float glow=pow(max(dot(n,normalize(vec3(0.,.09,-1.))),0.),5.);
         vec2 q=n.xz/(up+.25);
-        float cloud=smoothstep(.42,.85,fbm(q*1.3+vec2(uTime*.025,0.)+fbm(q*2.-uTime*.02)));
+        float cloud=smoothstep(.42,.85,fbm(q*1.3+vec2(uTime*.025,0.)+soft(q*2.-uTime*.02)));
         vec3 c=mix(uGround,uGround*mix(.35,.86,uMood),smoothstep(0.,.8,up));
         c=mix(c,uSun,glow*(.3+uHit*.1)*mix(uGlow,1.,uMood)+cloud*(.1*uGlow+.25*uCloud)*smoothstep(0.,.25,up));
-        c*=1.-uCloud*.4*(1.-uMood)*smoothstep(.35,.8,fbm(q*.9-uTime*.03));
-        vec2 g=vec2(atan(n.x,-n.z)*26.,n.y*30.),id=floor(g);float h=hash(id);
+        if(uCloud>0.)c*=1.-uCloud*.4*(1.-uMood)*smoothstep(.35,.8,soft(q*.9-uTime*.03));
+        if(uStars>0.){vec2 g=vec2(atan(n.x,-n.z)*26.,n.y*30.),id=floor(g);float h=hash(id);
         float star=step(.8,h)*smoothstep(.09+.1*fract(h*57.),0.,length(fract(g)-.5+(vec2(hash(id+3.),hash(id+9.))-.5)*.6));
-        c=mix(c,uInk*1.3,star*uStars*(.6+.4*sin(uTime*(1.+h*4.)+h*90.))*step(0.,n.y));
+        c=mix(c,uInk*1.3,star*uStars*(.6+.4*sin(uTime*(1.+h*4.)+h*90.))*step(0.,n.y));}
         gl_FragColor=vec4(c,1.);}` }));
-    this.sky.renderOrder = -3;
+    // Langit digambar setelah benda padat, jadi bagian yang tertutup tidak ikut dihitung.
+    this.sky.renderOrder = 10;
 
     this.sun = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), shader({ transparent: true, depthWrite: false,
       vertexShader: 'varying vec2 p;void main(){p=position.xy/62.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -67,10 +76,11 @@ export class World {
         float disc=1.-smoothstep(edge-px,edge+px,r);
         float z=sqrt(max(0.,1.-r*r));
         vec2 s=p/(z+.55);
-        float f=fbm(s*2.4+vec2(uTime*.07,-uTime*.05)+1.6*fbm(s*3.-uTime*.06));
+        if(r>2.05)discard;
+        float f=r<1.1?fbm(s*2.4+vec2(uTime*.07,-uTime*.05)+1.6*soft(s*3.-uTime*.06)):0.;
         vec3 hot=mix(uSun,vec3(1.,.96,.86),.5);
         vec3 c=mix(mix(uSun*.62,mix(uGround,uSun,.6),uMood),hot,smoothstep(.25,.8,f))*mix(.72+.4*z,.9+.15*z,uMood)*(1.+uHit*.3);
-        float rays=pow(fbm(vec2(a*3.2,r*.7-uTime*.22)),2.)*2.2;
+        float rays=r<.96?0.:pow(fbm(vec2(a*3.2,r*.7-uTime*.22)),2.)*2.2;
         float corona=exp(-(r-1.)*3.4)*(.24+rays*.5)*(1.-disc)*smoothstep(2.05,1.5,r);
         gl_FragColor=vec4(mix(uSun*1.15,c,disc),clamp(disc+corona,0.,1.));}` }));
     this.sun.renderOrder = -2;
@@ -128,9 +138,9 @@ export class World {
         void main(){
           vec2 g=vec2(noise(w.xz*vec2(.35,.9)+uTime*.5)-.5,noise(w.zx*vec2(.8,.4)-uTime*.45)-.5)*.5;
           float crest=0.;
-          g+=uSwell*.55*vec2(sin(w.z*.32+uTime*1.1+sin(w.x*.11)*2.),cos(w.x*.24+w.z*.18-uTime*.9));
-          crest+=uSwell*.35*smoothstep(.72,1.,noise(w.xz*vec2(.12,.5)+vec2(0.,uTime*.55)))*smoothstep(90.,10.,vd);
-          for(int k=0;k<2;k++){
+          if(uSwell>0.){g+=uSwell*.55*vec2(sin(w.z*.32+uTime*1.1+sin(w.x*.11)*2.),cos(w.x*.24+w.z*.18-uTime*.9));
+          crest+=uSwell*.35*smoothstep(.72,1.,noise(w.xz*vec2(.12,.5)+vec2(0.,uTime*.55)))*smoothstep(90.,10.,vd);}
+          if(uRain>0.&&vd<70.)for(int k=0;k<2;k++){
             vec2 a=w.xz*(k==0?.55:.8)+float(k)*17.,c0=floor(a);float h=hash(c0),life=fract(uTime*(.9+h*.6)+h*7.);
             float rr=length(fract(a)-.5-(vec2(hash(c0+4.),hash(c0+8.))-.5)*.4),ring=smoothstep(.05,0.,abs(rr-life*.4))*(1.-life);
             crest+=uRain*ring*.8*smoothstep(70.,8.,vd);
@@ -150,6 +160,7 @@ export class World {
           c+=mix(uSun,vec3(1.),.25)*crest*mix(.55,.3,uMood);
           gl_FragColor=vec4(c,1.);}` } });
     Object.assign(this.water.material.uniforms, this.u);
+    this.water.renderOrder = 5;
     this.water.rotation.x = -Math.PI / 2;
 
     const shardMat = (extra = {}) => new THREE.MeshStandardMaterial({ roughness: 0.22, metalness: 0.35, flatShading: true, side: THREE.DoubleSide, ...extra });

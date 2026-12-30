@@ -13,6 +13,7 @@
 <canvas id="stage" aria-hidden="true"></canvas>
 <p id="notice" role="status">Menyiapkan panggung…</p>
 <p id="caption" hidden></p>
+<p id="meter" hidden></p>
 <div id="bar">
   <div id="song"><h1 id="title">Panggung Lirik</h1><span id="artist"></span></div>
   <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posisi lagu">
@@ -22,6 +23,8 @@
     <button id="caps" aria-pressed="false">Teks biasa</button>
     <select id="theme" aria-label="Tema"><option id="auto" value="otomatis">Tema otomatis</option></select>
     <button id="colour">Ganti warna</button>
+    <select id="quality" aria-label="Kualitas"><option value="otomatis">Kualitas otomatis</option><option value="maksimal">Kualitas maksimal</option><option value="hemat">Hemat</option></select>
+    <button id="fps" aria-pressed="false">Tampilkan FPS</button>
     <button id="open">Buka .lrc dan audio</button>
     <button id="full">Layar penuh</button>
     <span id="sync"><button id="earlier" aria-label="Lirik lebih cepat">−</button><output id="offset">0,0 dtk</output><button id="later" aria-label="Lirik lebih lambat">+</button></span>

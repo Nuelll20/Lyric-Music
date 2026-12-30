@@ -50,6 +50,14 @@ function solid(text) {
 
 export function clearGlyphs() { for (const g of cache.values()) g.geo?.dispose(); cache.clear(); }
 
+// Membuat huruf saat browser senggang, supaya pergantian baris tidak tersentak.
+let queue = 0;
+export function warmGlyphs(words) {
+  const turn = ++queue, todo = [...new Set(words)], later = self.requestIdleCallback || (f => setTimeout(f, 30));
+  const step = () => { if (turn === queue && todo.length) { wordPieces(todo.shift()); later(step); } };
+  later(step);
+}
+
 // Satu kata: daftar huruf beserta posisi mendatarnya, berpusat di nol.
 export function wordPieces(text) {
   font();

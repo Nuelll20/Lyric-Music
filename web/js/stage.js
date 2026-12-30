@@ -1,7 +1,7 @@
 // Panggung: menyatukan huruf, dunia, koreografi, dan lensa.
 import * as THREE from 'three';
 import { sceneAt } from './lrc.js';
-import { EM, FONT, clearGlyphs, wordPieces } from './glyphs.js';
+import { EM, FONT, clearGlyphs, warmGlyphs, wordPieces } from './glyphs.js';
 import { HITS, World } from './world.js';
 import { THEMES } from './theme.js';
 import { arrange, cameraFor, chooseShot, clamp, ease, lerp, poseWords } from './shots.js';
@@ -37,7 +37,7 @@ export class Stage {
     this.scene.add(this.key, this.key.target, this.rim, this.rim.target, this.sweep);
     this.scene.environment = this.studio();
     this.lens = new Lens(this.renderer, this.scene, this.camera);
-    this.live = new Map(); this.scenes = []; this.ratio = Math.min(devicePixelRatio, 2); this.slow = 0;
+    this.live = new Map(); this.scenes = []; this.quality = 'otomatis';
     this.setTheme('kota', 0.4);
     this.resize();
   }
@@ -83,25 +83,53 @@ export class Stage {
     try { await document.fonts.load(`100px ${FONT}`, text); } catch { /* pakai huruf cadangan */ }
     this.clear();
     clearGlyphs();
+    warmGlyphs(this.scenes.flatMap(s => s.words.map(w => w.text)));
   }
 
   clear() { for (const i of [...this.live.keys()]) this.drop(i); }
 
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
-    this.renderer.setPixelRatio(this.ratio);
-    this.renderer.setSize(w, h, false);
-    this.lens.resize(w, h, this.ratio);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.clear();
+    // Otomatis dibatasi sekitar 2,6 juta titik; lebih dari itu bedanya sulit terlihat di layar bergerak.
+    const full = Math.min(devicePixelRatio, 2);
+    this.ratio = this.quality === 'maksimal' ? full : this.quality === 'hemat' ? Math.min(full, 0.75) : Math.min(full, Math.sqrt(2.6e6 / (w * h)));
+    this.frames = -60; this.spent = 0; this.before = null; this.settled = this.quality !== 'otomatis';
+    this.lens.setSamples(4);
+    this.applyRatio(w, h);
+    const aspect = w / h;
+    if (aspect !== this.camera.aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); this.clear(); }
   }
 
-  // Menurunkan resolusi kalau perangkat tidak sanggup mengejar.
+  applyRatio(w = this.canvas.clientWidth, h = this.canvas.clientHeight) {
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(w, h, false);
+    this.lens.resize(this.renderer.domElement.width, this.renderer.domElement.height);
+  }
+
+  setQuality(q) { this.quality = q; this.resize(); }
+
+  // Mode otomatis menurunkan resolusi hanya kalau itu memang menaikkan FPS.
+  // Kalau FPS dibatasi hal lain, misalnya mode hemat daya, resolusi dikembalikan.
   pace(ms) {
-    if (ms > 200) return;
-    this.slow = ms > 26 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
-    if (this.slow > 45 && this.ratio > 0.7) { this.ratio = Math.max(0.7, this.ratio * 0.8); this.slow = 0; this.resize(); }
+    if (this.settled || ms > 250 || ++this.frames <= 0) return;
+    this.spent += ms;
+    if (this.frames < 50) return;
+    const average = this.spent / this.frames;
+    this.frames = this.spent = 0;
+    if (this.before && average > this.before.average * 0.93) { this.ratio = this.before.ratio; this.lens.setSamples(this.before.samples); this.settled = true; }
+    else if (average > 19 && this.ratio > 0.62) {
+      const samples = this.lens.view.samples;
+      this.before = { average, ratio: this.ratio, samples };
+      // Langkah pertama meringankan penghalus tepi, baru kemudian resolusi.
+      this.lens.setSamples(2); this.ratio = Math.max(0.6, this.ratio * 0.86);
+    }
+    else { this.before = null; return; }
+    this.applyRatio();
+  }
+
+  get gpu() {
+    const g = this.renderer.getContext(), info = g.getExtension('WEBGL_debug_renderer_info');
+    return info ? g.getParameter(info.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER);
   }
 
   build(i) {
