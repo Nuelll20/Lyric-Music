@@ -41,14 +41,15 @@ export class FileSource {
 export class BridgeSource {
   constructor(onSong, onState) {
     this.onSong = onSong; this.onState = onState;
-    this.playing = false; this.base = 0; this.from = performance.now(); this.key = null;
+    this.playing = false; this.base = 0; this.rate = 1; this.from = performance.now(); this.key = null;
     this.poll();
   }
-  time() { return this.playing ? this.base + (performance.now() - this.from) / 1000 : this.base; }
+  time() { return this.playing ? this.base + (performance.now() - this.from) / 1000 * this.rate : this.base; }
   correct(target) {
-    const drift = target - this.time();
-    // Selisih kecil dikejar perlahan supaya kamera tidak melompat.
-    this.base = Math.abs(drift) > 0.6 ? target : this.time() + drift * 0.25;
+    const now = this.time(), drift = target - now;
+    // Selisih kecil dikejar dengan mengubah laju jam sedikit, supaya gerak tidak tersentak tiap laporan.
+    this.base = Math.abs(drift) > 1 || !this.playing ? target : now;
+    this.rate = this.base === target || Math.abs(drift) < 0.05 ? 1 : 1 + Math.max(-0.08, Math.min(0.08, drift * 0.3));
     this.from = performance.now();
   }
   async poll() {
@@ -63,7 +64,7 @@ export class BridgeSource {
         const key = [now.title, now.artist, now.album].join('|');
         if (key !== this.key) {
           this.key = key; this.playing = now.playing;
-          this.base = now.position + lag; this.from = performance.now();
+          this.base = now.position + lag; this.rate = 1; this.from = performance.now();
           this.song = now;
           this.load(now, key);
         } else {
