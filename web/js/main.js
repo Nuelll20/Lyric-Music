@@ -1,4 +1,5 @@
 import { parseLrc, sceneAt } from './lrc.js';
+import { THEMES, readTheme } from './theme.js';
 import { DemoSource, FileSource, BridgeSource } from './sources.js';
 
 const $ = id => document.getElementById(id);
@@ -6,7 +7,7 @@ const store = {
   get: k => { try { return localStorage.getItem('pl-' + k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('pl-' + k, v); } catch { /* penyimpanan dimatikan */ } },
 };
-let stage, source, scenes = [], offset = 0, captions = store.get('caps') === '1', dragging = false;
+let stage, source, scenes = [], offset = 0, captions = store.get('caps') === '1', dragging = false, guess, seed = 0;
 
 const say = text => { if ($('notice').textContent !== text) $('notice').textContent = text; };
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7);
@@ -15,11 +16,20 @@ function showSong(song, lrc, note = '') {
   $('title').textContent = song.title; $('artist').textContent = song.artist || '';
   scenes = parseLrc(lrc, song);
   if (!scenes.length) scenes = parseLrc('', { ...song, title: song.title || 'Panggung Lirik' });
-  stage.setPalette(song.title === 'Kota dari Suara' ? 0 : hash(song.title + song.artist));
   stage.setSong(scenes);
+  guess = readTheme(scenes, song.title);
+  seed = song.title === 'Kota dari Suara' ? 0 : hash(song.title + song.artist);
+  $('theme').value = store.get('theme:' + song.title) || 'otomatis';
+  applyTheme();
   stage.loadFont();
   offset = Number(store.get('offset:' + song.title)) || 0;
   showOffset(); say(note);
+}
+
+function applyTheme() {
+  const pick = $('theme').value, name = THEMES[pick] ? pick : guess.name;
+  stage.setTheme(name, guess.energy, seed);
+  $('auto').textContent = 'Tema otomatis: ' + THEMES[guess.name].label;
 }
 
 function use(next) {
@@ -50,14 +60,17 @@ function wake() {
   hide = setTimeout(() => { if (!document.querySelector('#bar :focus-visible')) document.body.classList.add('idle'); }, 3500);
 }
 
+let last = performance.now();
 function frame() {
   requestAnimationFrame(frame);
+  const now = performance.now();
+  stage.pace(now - last); last = now;
   if (!source) return;
   const t = Math.max(0, source.time() - offset);
   stage.render(t);
   const css = document.documentElement.style;
-  css.setProperty('--bg', '#' + stage.scene.background.getHexString());
-  css.setProperty('--ink', '#' + stage.shared.uInk.value.getHexString());
+  css.setProperty('--bg', '#' + stage.colors.ground.getHexString());
+  css.setProperty('--ink', '#' + stage.colors.ink.getHexString());
   const line = scenes[sceneAt(scenes, t)];
   $('caption').hidden = !captions || !line?.text;
   if ($('caption').textContent !== (line?.text || '')) $('caption').textContent = line?.text || '';
@@ -73,6 +86,11 @@ $('sound').onclick = () => {
 };
 $('caps').onclick = () => setCaptions(!captions);
 $('colour').onclick = () => stage.setPalette(stage.palette + 1);
+$('theme').insertAdjacentHTML('beforeend', Object.entries(THEMES).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join(''));
+$('theme').onchange = () => {
+  if (source.song) store.set('theme:' + source.song.title, $('theme').value);
+  applyTheme();
+};
 $('open').onclick = () => $('files').click();
 $('files').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; };
 $('earlier').onclick = () => nudge(-0.1);
@@ -85,7 +103,7 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); openFiles([...e.dataTransfer.files]); });
 addEventListener('keydown', e => {
   wake();
-  if (/^(BUTTON|INPUT)$/.test(e.target.tagName)) return;
+  if (/^(BUTTON|INPUT|SELECT)$/.test(e.target.tagName)) return;
   if (e.key === ' ') { e.preventDefault(); source?.toggle?.(); }
   if (e.key === 'f' && document.fullscreenEnabled) $('full').click();
   if (e.key === 't') setCaptions(!captions);

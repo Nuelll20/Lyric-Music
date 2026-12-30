@@ -1,6 +1,8 @@
 # Panggung Lirik
 
-Lirik lagu sebagai kota 3D. Setiap baris menjadi huruf raksasa dengan gerak kamera sendiri, dan warna seluruh kota berbalik saat reff.
+Lirik lagu sebagai kota 3D. Setiap baris menjadi huruf raksasa yang bergerak satu per satu dengan gerak kamera sendiri, dan warna seluruh kota berbalik saat reff.
+
+![Baris lirik berdiri di atas air di tengah kota](docs/tampilan.jpg)
 
 ## Coba tanpa Spotify
 
@@ -35,9 +37,33 @@ Spotify desktop -> kontrol media Windows -> bridge/server.py -> browser (Three.j
 
 - `bridge/server.py` membaca judul, artis, dan posisi lagu dari kontrol media Windows, dan hanya bisa diakses dari komputer itu sendiri.
 - `web/js/lrc.js` mengubah LRC menjadi adegan. Baris yang berulang dianggap reff.
-- `web/js/stage.js` menggambar adegan. Gambar hanya bergantung pada posisi lagu.
+- `web/js/trace.js` dan `glyphs.js` melacak tepi huruf lalu memberinya ketebalan, sehingga aksara apa pun bisa menjadi benda 3D.
+- `web/js/shots.js` mengatur susunan kata, gerak tiap huruf, dan kamera untuk sembilan jenis adegan.
+- `web/js/world.js` menggambar kota, matahari, pita cahaya, serpihan, dan air yang beriak saat kata dinyanyikan.
+- `web/js/post.js` memberi efek lensa: cahaya meluber, kabur gerak, dan butiran film.
+- `web/js/stage.js` menyatukan semuanya. Gambar hanya bergantung pada posisi lagu, dan resolusi turun sendiri kalau perangkat tidak kuat.
+
+Denyut dan riak mengikuti waktu kata, bukan analisis suara. Kalau pengaturan "kurangi gerakan" di perangkat aktif, kamera dan huruf dibuat tenang.
 
 LRC biasa hanya punya waktu per baris, jadi waktu per kata diperkirakan dari panjang kata. LRC dengan stempel `<mm:ss.xx>` memakai waktu aslinya.
+
+## Tema otomatis
+
+`web/js/theme.js` menebak tema dari kata-kata lirik (Indonesia dan Inggris, plus sedikit Jepang dan Korea):
+
+| Tema | Dunia dan partikel |
+|---|---|
+| Kota | gedung dan serpihan |
+| Hujan | gedung, awan, hujan, dan riak di air |
+| Laut | karang, ombak, dan gelembung |
+| Langit malam | planet dan bintang |
+| Cinta | bukit lembut dan hati |
+| Alam | gunung dan daun |
+| Pesta dan api | gedung dan bara |
+
+Lagu yang liriknya rapat mendapat kamera lebih agresif, sedangkan lagu yang jarang katanya bergerak lebih lembut. Kata dalam baris juga ikut mengatur gerak: "jatuh" menjatuhkan huruf, "terbang" menerbangkannya.
+
+Ini tebakan dari kata kunci, jadi kiasan bisa salah dibaca. Pilih sendiri lewat menu **Tema**; pilihannya diingat per judul lagu.
 
 ## Batasan
 
