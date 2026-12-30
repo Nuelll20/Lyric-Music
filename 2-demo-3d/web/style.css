@@ -1,0 +1,27 @@
+:root{--bg:#4c0f2c;--ink:#ffe6d6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.4 "Instrument Sans",system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+#notice,#caption{position:fixed;left:50%;transform:translateX(-50%);margin:0;text-align:center;width:min(640px,calc(100% - 32px))}
+#notice{top:20px}
+#notice:empty{display:none}
+#caption{bottom:150px;font-size:20px;font-weight:600}
+#bar{position:fixed;inset:auto 0 0;padding:14px max(16px,3vw) 16px;background:color-mix(in srgb,var(--bg) 90%,transparent);display:grid;gap:8px;transition:transform .5s}
+body.idle #bar{transform:translateY(100%)}
+body.idle{cursor:none}
+body.idle #caption{bottom:36px}
+#song{display:flex;gap:12px;align-items:baseline;white-space:nowrap;overflow:hidden}
+h1{font:400 18px/1.3 "Dela Gothic One",system-ui,sans-serif;margin:0;overflow:hidden;text-overflow:ellipsis}
+#artist{overflow:hidden;text-overflow:ellipsis}
+#buttons{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+button{font:inherit;font-weight:600;color:inherit;background:none;border:1.5px solid currentColor;border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#seek{width:100%;height:24px;margin:0;accent-color:var(--ink)}
+#sync{display:inline-flex;align-items:center;gap:8px}
+#sync button{width:44px;padding:0}
+output{min-width:4.5em;text-align:center;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+@media(max-width:600px){#buttons{flex-wrap:nowrap;overflow-x:auto}#buttons>*{flex:none}#caption{font-size:17px}}
+@media(prefers-reduced-motion:reduce){#bar{transition:none}}
